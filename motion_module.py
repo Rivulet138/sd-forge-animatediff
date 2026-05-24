@@ -6,8 +6,29 @@ import torch
 from torch import nn
 from einops import rearrange
 
-from ldm_patched.ldm.modules.attention import FeedForward
-from ldm_patched.modules.ops import disable_weight_init
+from backend.operations import ForgeOperations as disable_weight_init
+
+
+class GEGLU(nn.Module):
+    def __init__(self, dim_in, dim_out, operations=disable_weight_init):
+        super().__init__()
+        self.proj = operations.Linear(dim_in, dim_out * 2)
+
+    def forward(self, x):
+        x, gate = self.proj(x).chunk(2, dim=-1)
+        return x * torch.nn.functional.gelu(gate)
+
+
+class FeedForward(nn.Module):
+    def __init__(self, dim, dim_out=None, mult=4, glu=False, dropout=0.0, operations=disable_weight_init):
+        super().__init__()
+        inner_dim = int(dim * mult)
+        dim_out = dim if dim_out is None else dim_out
+        project_in = nn.Sequential(operations.Linear(dim, inner_dim), nn.GELU()) if not glu else GEGLU(dim, inner_dim, operations=operations)
+        self.net = nn.Sequential(project_in, nn.Dropout(dropout), operations.Linear(inner_dim, dim_out))
+
+    def forward(self, x):
+        return self.net(x)
 
 
 class MotionModuleType(Enum):

@@ -8,6 +8,7 @@ import gradio as gr
 from modules import shared
 from modules.launch_utils import git
 from modules.processing import StableDiffusionProcessing, StableDiffusionProcessingImg2Img
+from modules.ui_components import ToolButton
 
 from scripts.animatediff_mm import mm_animatediff as motion_module
 from scripts.animatediff_xyz import xyz_attrs
@@ -15,17 +16,6 @@ from scripts.animatediff_logger import logger_animatediff as logger
 from scripts.animatediff_utils import get_controlnet_units, extract_frames_from_video
 
 supported_save_formats = ["GIF", "MP4", "WEBP", "WEBM", "PNG", "TXT"]
-
-class ToolButton(gr.Button, gr.components.FormComponent):
-    """Small button with single emoji as text, fits inside gradio forms"""
-
-    def __init__(self, **kwargs):
-        super().__init__(variant="tool", **kwargs)
-
-
-    def get_block_name(self):
-        return "button"
-
 
 class AnimateDiffProcess:
 
@@ -455,11 +445,14 @@ class AnimateDiffUiGroup:
 
         if elem_id == "setting_sd_model_checkpoint":
             for group in AnimateDiffUiGroup.animatediff_ui_group:
-                component.change( # this step cannot success. I don't know why.
-                    fn=group.refresh_models,
-                    inputs=[group.params.model],
-                    outputs=[group.params.model],
-                    queue=False,
-                )
+                try:
+                    component.change(
+                        fn=group.refresh_models,
+                        inputs=[group.params.model],
+                        outputs=[group.params.model],
+                        queue=False,
+                    )
+                except AttributeError as exc:
+                    logger.warning(f"Skipping AnimateDiff checkpoint refresh binding outside Blocks context: {exc}")
             return
 

@@ -2,10 +2,9 @@ import os
 
 import torch
 from modules import hashes, shared, sd_models
-from modules_forge.unet_patcher import UnetPatcher
+from backend.patcher.unet import UnetPatcher
 
-from ldm_patched.modules.model_management import get_torch_device, unet_dtype, unet_manual_cast
-from ldm_patched.modules.ops import manual_cast
+from backend.memory_management import get_torch_device
 
 from motion_module import MotionWrapper, MotionModuleType
 from scripts.animatediff_logger import logger_animatediff as logger
@@ -44,8 +43,6 @@ class AnimateDiffMM:
             model_type = MotionModuleType.get_mm_type(mm_state_dict)
             logger.info(f"Guessed {model_name} architecture: {model_type}")
             mm_config = dict(mm_name=model_name, mm_hash=model_hash, mm_type=model_type)
-            if unet_manual_cast(unet_dtype(), get_torch_device()) is not None:
-                mm_config["operations"] = manual_cast
             self.mm = MotionWrapper(**mm_config)
             self.mm.load_state_dict(mm_state_dict)
         self.set_layer_mapping(shared.sd_model)
@@ -64,7 +61,10 @@ class AnimateDiffMM:
                     x = gn32_original_forward(x)
                     x = rearrange(x, "b c f h w -> (b f) c h w", f=self.ad_params.batch_size)
                     return x
-                unet.set_groupnorm_wrapper(groupnorm32_mm_forward)
+                if hasattr(unet, "set_groupnorm_wrapper"):
+                    unet.set_groupnorm_wrapper(groupnorm32_mm_forward)
+                else:
+                    unet.set_group_norm_wrapper(groupnorm32_mm_forward)
                 logger.info(f"{sd_ver} GroupNorm32 forward function is hacked.")
             except:
                 logger.warning(f"{sd_ver} GroupNorm32 forward function is NOT hacked. Performance will be degraded. Please use newer motion module")
@@ -122,7 +122,8 @@ class AnimateDiffMM:
         unet.add_extra_preserved_memory_during_sampling(mm_patcher.model_size())
         unet.set_model_unet_function_wrapper(AnimateDiffInfV2V.mm_sd_forward)
         unet.add_block_inner_modifier(mm_block_modifier)
-        unet.set_memory_peak_estimation_modifier(mm_memory_estimator)
+        if hasattr(unet, "set_memory_peak_estimation_modifier"):
+            unet.set_memory_peak_estimation_modifier(mm_memory_estimator)
         if shared.opts.data.get("animatediff_disable_control_wrapper", False):
             logger.warning("ControlNet wrapper is disabled. Be cautious that you may run out of VRAM.")
         else:
